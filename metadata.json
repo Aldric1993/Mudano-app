@@ -1,0 +1,6 @@
+{
+  "name": "Mudano Package",
+  "description": "Combine your selected social media apps into one unified workspace with live side-by-side split view, tabbed sessions, and saved presets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
