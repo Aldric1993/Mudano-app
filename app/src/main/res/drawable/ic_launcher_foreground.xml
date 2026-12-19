@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_unify_launcher"
+        android:drawable="@drawable/ic_meloreels_launcher"
         android:gravity="center" />
 </layer-list>

@@ -2,284 +2,249 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Splitscreen
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Splitscreen
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.MonetizationOn
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.model.AppDestination
+import com.example.data.model.AppTab
 import com.example.ui.MainViewModel
-import com.example.ui.UiMessage
-import com.example.ui.components.AddCustomAppSheet
-import com.example.ui.components.SavePresetDialog
-import com.example.ui.screens.AppsDirectoryScreen
-import com.example.ui.screens.HubScreen
-import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SpacesScreen
-import com.example.ui.theme.UnifyTheme
+import com.example.ui.ads.AdManager
+import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.ForYouReelScreen
+import com.example.ui.screens.MyListScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.RewardsScreen
+import com.example.ui.screens.SeriesDetailScreen
+import com.example.ui.theme.MeloReelsTheme
 
 class MainActivity : ComponentActivity() {
+    private val adManager = AdManager()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        adManager.initialize(this)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             val viewModel: MainViewModel = viewModel()
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-            UnifyTheme(themeMode = uiState.preferences.themeMode) {
-                UnifyAppShell(viewModel = viewModel)
+            MeloReelsTheme {
+                MeloReelsAppShell(
+                    activity = this,
+                    adManager = adManager,
+                    viewModel = viewModel,
+                )
             }
         }
     }
 }
 
-private data class NavItem(
-    val destination: AppDestination,
+private data class MeloNavItem(
+    val tab: AppTab,
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
 )
 
-private val PrimaryNavItems = listOf(
-    NavItem(
-        destination = AppDestination.HUB,
-        labelRes = R.string.nav_hub,
-        selectedIcon = Icons.Rounded.Dashboard,
-        unselectedIcon = Icons.Outlined.Dashboard,
-        testTag = "nav_hub",
-    ),
-    NavItem(
-        destination = AppDestination.SPACES,
-        labelRes = R.string.nav_spaces,
-        selectedIcon = Icons.Rounded.Splitscreen,
-        unselectedIcon = Icons.Outlined.Splitscreen,
-        testTag = "nav_spaces",
-    ),
-    NavItem(
-        destination = AppDestination.APPS,
-        labelRes = R.string.nav_apps,
-        selectedIcon = Icons.Rounded.Apps,
-        unselectedIcon = Icons.Outlined.Apps,
-        testTag = "nav_apps",
-    ),
-    NavItem(
-        destination = AppDestination.SETTINGS,
-        labelRes = R.string.nav_settings,
-        selectedIcon = Icons.Rounded.Settings,
-        unselectedIcon = Icons.Outlined.Settings,
-        testTag = "nav_settings",
-    ),
+private val MeloNavItems = listOf(
+    MeloNavItem(AppTab.DISCOVER, R.string.nav_discover, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_discover"),
+    MeloNavItem(AppTab.FOR_YOU, R.string.nav_for_you, Icons.Rounded.SmartDisplay, Icons.Outlined.SmartDisplay, "nav_for_you"),
+    MeloNavItem(AppTab.REWARDS, R.string.nav_rewards, Icons.Rounded.MonetizationOn, Icons.Outlined.MonetizationOn, "nav_rewards"),
+    MeloNavItem(AppTab.MY_LIST, R.string.nav_my_list, Icons.Rounded.Bookmark, Icons.Outlined.BookmarkBorder, "nav_my_list"),
+    MeloNavItem(AppTab.PROFILE, R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile"),
 )
 
 @Composable
-private fun UnifyAppShell(viewModel: MainViewModel) {
+private fun MeloReelsAppShell(
+    activity: ComponentActivity,
+    adManager: AdManager,
+    viewModel: MainViewModel,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val adUiState by adManager.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAddCustomSheet by remember { mutableStateOf(false) }
-    var showSavePresetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { message ->
-            when (message) {
-                is UiMessage.Info -> {
-                    snackbarHostState.showSnackbar(
-                        message = message.text,
-                        duration = SnackbarDuration.Short,
-                    )
-                }
-                is UiMessage.DeletedCustomApp -> {
-                    val result = snackbarHostState.showSnackbar(
-                        message = "Removed ${message.app.name}",
-                        actionLabel = "Undo",
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.restoreApp(message.app)
-                    }
-                }
-            }
+        viewModel.toastMessage.collect { msg ->
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short,
+            )
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
-        val showBottomBar = !useNavRail &&
-            !(uiState.currentDestination == AppDestination.SPACES && !uiState.isChromeVisible)
+    val detailSeries = uiState.detailSeries()
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                if (showBottomBar) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp,
-                    ) {
-                        PrimaryNavItems.forEach { item ->
-                            val selected = uiState.currentDestination == item.destination
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.navigateTo(item.destination) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = stringResource(item.labelRes),
-                                    )
-                                },
-                                label = { Text(stringResource(item.labelRes)) },
-                                modifier = Modifier.testTag(item.testTag),
-                            )
-                        }
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                if (useNavRail && !(uiState.currentDestination == AppDestination.SPACES && !uiState.isChromeVisible)) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight(),
-                    ) {
-                        PrimaryNavItems.forEach { item ->
-                            val selected = uiState.currentDestination == item.destination
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { viewModel.navigateTo(item.destination) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = stringResource(item.labelRes),
-                                    )
-                                },
-                                label = { Text(stringResource(item.labelRes)) },
-                                modifier = Modifier.testTag(item.testTag),
-                            )
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (uiState.currentDestination) {
-                        AppDestination.HUB -> HubScreen(
-                            uiState = uiState,
-                            hasWarmSession = { viewModel.webViewPool.hasWarmSession(it) },
-                            onLaunchTogether = { viewModel.launchTogether() },
-                            onLaunchSingle = { viewModel.launchSingleApp(it) },
-                            onAddToSplit = { viewModel.addAppToSplit(it) },
-                            onLaunchPreset = { viewModel.launchPreset(it) },
-                            onDeletePreset = { viewModel.deletePreset(it) },
-                            onManageApps = { viewModel.navigateTo(AppDestination.APPS) },
-                        )
-
-                        AppDestination.SPACES -> SpacesScreen(
-                            uiState = uiState,
-                            webViewPool = viewModel.webViewPool,
-                            isEffectiveDesktopMode = { viewModel.isEffectiveDesktopMode(it) },
-                            onSelectAppChip = { viewModel.selectActiveAppChip(it) },
-                            onLayoutModeChange = { viewModel.setLayoutMode(it) },
-                            onSplitRatioChange = { viewModel.setSplitRatio(it) },
-                            onSplitRatioPersist = { viewModel.persistSplitRatio() },
-                            onSwapPanes = { viewModel.swapPanes() },
-                            onReplacePaneApp = { index, appId -> viewModel.replacePaneApp(index, appId) },
-                            onFocusPane = { viewModel.focusPane(it) },
-                            onToggleDesktopMode = { viewModel.togglePaneDesktopMode(it) },
-                            onToggleChrome = { viewModel.toggleChromeVisible() },
-                            onShowChrome = { viewModel.showChrome() },
-                            onOpenSavePreset = { showSavePresetDialog = true },
-                            onOpenExternal = { viewModel.openUrlExternally(it) },
-                            onNavigateToApps = { viewModel.navigateTo(AppDestination.APPS) },
-                            onNavigateBackToHub = { viewModel.navigateTo(AppDestination.HUB) },
-                        )
-
-                        AppDestination.APPS -> AppsDirectoryScreen(
-                            uiState = uiState,
-                            onSearchChange = { viewModel.setSearchQuery(it) },
-                            onCategorySelect = { viewModel.setCategory(it) },
-                            onToggleApp = { viewModel.toggleAppSelection(it) },
-                            onMoveSelected = { id, dir -> viewModel.moveSelectedApp(id, dir) },
-                            onDeleteCustomApp = { viewModel.deleteCustomApp(it) },
-                            onOpenAddCustomSheet = { showAddCustomSheet = true },
-                        )
-
-                        AppDestination.SETTINGS -> SettingsScreen(
-                            uiState = uiState,
-                            activeSessionCount = viewModel.webViewPool.activeSessionCount(),
-                            onThemeModeChange = { viewModel.setThemeMode(it) },
-                            onDefaultLayoutChange = { viewModel.setDefaultLayoutMode(it) },
-                            onGlobalDesktopChange = { viewModel.setGlobalDesktopMode(it) },
-                            onKeepAliveChange = { viewModel.setKeepSessionsAlive(it) },
-                            onOpenExternalChange = { viewModel.setOpenExternalLinks(it) },
-                            onClearCookies = { viewModel.clearAllBrowserData() },
-                            onResetDefaults = { viewModel.resetAllDefaults() },
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = if (uiState.currentTab == AppTab.FOR_YOU && detailSeries == null) {
+            Color.Black
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (detailSeries == null) {
+                NavigationBar(
+                    containerColor = if (uiState.currentTab == AppTab.FOR_YOU) {
+                        Color(0xFF0B0B10)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    tonalElevation = 0.dp,
+                ) {
+                    MeloNavItems.forEach { item ->
+                        val selected = uiState.currentTab == item.tab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { viewModel.selectTab(item.tab) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    contentDescription = stringResource(item.labelRes),
+                                )
+                            },
+                            label = { Text(stringResource(item.labelRes), maxLines = 1) },
+                            modifier = Modifier.testTag(item.testTag),
                         )
                     }
                 }
             }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            if (detailSeries != null) {
+                SeriesDetailScreen(
+                    series = detailSeries,
+                    seriesState = uiState.seriesStates[detailSeries.id],
+                    episodeStates = uiState.episodeStates,
+                    onBack = { viewModel.closeSeriesDetail() },
+                    onPlayEpisode = { ep -> viewModel.playEpisode(ep, seriesOnly = true) },
+                    onToggleSave = { viewModel.toggleSaveSeries(detailSeries) },
+                    onToggleLike = { viewModel.toggleLikeEpisode(it) },
+                    onToggleOffline = { viewModel.toggleOfflineEpisode(it) },
+                )
+            } else {
+                when (uiState.currentTab) {
+                    AppTab.DISCOVER -> DiscoverScreen(
+                        uiState = uiState,
+                        onSelectGenre = { viewModel.setGenre(it) },
+                        onSearchChange = { viewModel.setSearchQuery(it) },
+                        onOpenSeries = { viewModel.openSeriesDetail(it.id) },
+                        onPlaySeries = { viewModel.resumeSeries(it) },
+                        onToggleSave = { viewModel.toggleSaveSeries(it) },
+                        onOpenRewards = { viewModel.selectTab(AppTab.REWARDS) },
+                    )
+
+                    AppTab.FOR_YOU -> ForYouReelScreen(
+                        uiState = uiState,
+                        onActiveEpisodeChanged = { viewModel.setActiveReelEpisode(it) },
+                        onSaveProgress = { ep, prog -> viewModel.saveWatchProgress(ep, prog) },
+                        onWatchTick = { sec, completed -> viewModel.recordWatchTick(sec, completed) },
+                        onToggleSaveSeries = { viewModel.toggleSaveSeries(it) },
+                        onToggleLike = { viewModel.toggleLikeEpisode(it) },
+                        onDoubleTapLike = { viewModel.markEpisodeLiked(it) },
+                        onToggleOffline = { viewModel.toggleOfflineEpisode(it) },
+                        onPostComment = { epId, text -> viewModel.addComment(epId, text) },
+                        onDeleteComment = { viewModel.deleteComment(it) },
+                        onSubtitleChange = { viewModel.setSubtitleLanguage(it) },
+                        onAudioChange = { viewModel.setAudioTrack(it) },
+                        onSpeedChange = { viewModel.setPlaybackSpeed(it) },
+                        onShareEpisode = { s, e -> viewModel.shareEpisode(s, e) },
+                        onOpenSeriesDetail = { viewModel.openSeriesDetail(it.id) },
+                        onOpenRewards = { viewModel.selectTab(AppTab.REWARDS) },
+                    )
+
+                    AppTab.REWARDS -> RewardsScreen(
+                        uiState = uiState,
+                        adUiState = adUiState,
+                        onWatchRewardedAd = {
+                            adManager.showRewardedAd(
+                                activity = activity,
+                                onUserEarnedReward = { viewModel.onRewardedAdCompleted() },
+                                onUnavailable = { msg -> viewModel.showMessage(msg) },
+                            )
+                        },
+                        onClaimCheckIn = { viewModel.claimDailyCheckIn() },
+                        onClaimMilestone = { viewModel.claimMilestone(it) },
+                        onClaimStarterTask = { viewModel.claimStarterTask(it) },
+                        onBindReferral = { code, cb -> viewModel.bindReferralCode(code, cb) },
+                        onShareReferral = { viewModel.shareReferralCode() },
+                        onConvertCoins = { coins, cb -> viewModel.convertCoins(coins, cb) },
+                        onRequestWithdraw = { amt, method, acct, cb ->
+                            viewModel.requestDemoWithdrawal(amt, method, acct, cb)
+                        },
+                        onCopiedCode = { viewModel.notifyCopiedReferral() },
+                        onWatchNow = { viewModel.selectTab(AppTab.FOR_YOU) },
+                    )
+
+                    AppTab.MY_LIST -> MyListScreen(
+                        uiState = uiState,
+                        onSelectFilter = { viewModel.setMyListFilter(it) },
+                        onOpenSeries = { viewModel.openSeriesDetail(it.id) },
+                        onPlaySeries = { viewModel.resumeSeries(it) },
+                        onPlayEpisode = { ep -> viewModel.playEpisode(ep, seriesOnly = true) },
+                        onToggleSave = { viewModel.toggleSaveSeries(it) },
+                        onToggleLike = { viewModel.toggleLikeEpisode(it) },
+                        onToggleOffline = { viewModel.toggleOfflineEpisode(it) },
+                        onBrowseDramas = { viewModel.selectTab(AppTab.DISCOVER) },
+                    )
+
+                    AppTab.PROFILE -> ProfileScreen(
+                        uiState = uiState,
+                        onOpenRewards = { viewModel.selectTab(AppTab.REWARDS) },
+                        onSubtitleChange = { viewModel.setSubtitleLanguage(it) },
+                        onAudioChange = { viewModel.setAudioTrack(it) },
+                        onAutoPlayChange = { viewModel.setAutoPlayNext(it) },
+                        onShowCaptionsChange = { viewModel.setShowCaptions(it) },
+                        onSpeedChange = { viewModel.setPlaybackSpeed(it) },
+                        onResetData = { viewModel.resetWatchData() },
+                    )
+                }
+            }
         }
-    }
-
-    if (showAddCustomSheet) {
-        AddCustomAppSheet(
-            onDismiss = { showAddCustomSheet = false },
-            onAddApp = { name, url, category, colorHex, description, onComplete ->
-                viewModel.addCustomApp(name, url, category, colorHex, description, onComplete)
-            },
-        )
-    }
-
-    if (showSavePresetDialog) {
-        SavePresetDialog(
-            activeApps = uiState.activePaneApps(),
-            onDismiss = { showSavePresetDialog = false },
-            onSave = { name, onComplete ->
-                viewModel.saveCurrentAsPreset(name, onComplete)
-            },
-        )
     }
 }

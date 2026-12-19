@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Mudano Package"
+rootProject.name = "Mudano AI Box"
 
 include(":app")

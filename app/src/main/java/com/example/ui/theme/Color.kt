@@ -2,54 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light editorial palette
-val CanvasLight = Color(0xFFF7F7F5)
-val SurfaceLight = Color(0xFFFFFFFF)
-val SurfaceVariantLight = Color(0xFFEEEEE9)
-val SurfaceContainerHighLight = Color(0xFFE7E6DF)
-val OutlineLight = Color(0xFFD9D8D0)
-val OutlineSubtleLight = Color(0xFFE8E7E1)
-val InkLight = Color(0xFF111318)
-val InkMutedLight = Color(0xFF5A6070)
+// Obsidian cinema dark palette
+val ObsidianBg = Color(0xFF09090E)
+val CinemaSurface = Color(0xFF13131C)
+val CinemaSurfaceHigh = Color(0xFF1C1C29)
+val CinemaSurfaceTop = Color(0xFF252536)
+val CinemaBorder = Color(0xFF29293B)
+val CinemaInk = Color(0xFFF6F6FA)
+val CinemaMuted = Color(0xFF9B9DB2)
 
-// Dark charcoal palette
-val CanvasDark = Color(0xFF0E1117)
-val SurfaceDark = Color(0xFF161B24)
-val SurfaceVariantDark = Color(0xFF1F2633)
-val SurfaceContainerHighDark = Color(0xFF283142)
-val OutlineDark = Color(0xFF333D52)
-val OutlineSubtleDark = Color(0xFF242B3A)
-val InkDark = Color(0xFFF2F4F8)
-val InkMutedDark = Color(0xFF9AA3B5)
+// Signature vibrant accents
+val CrimsonRose = Color(0xFFFF3366)
+val CrimsonContainer = Color(0xFF421022)
+val CrimsonLight = Color(0xFFFF6E93)
 
-// Brand accents
-val CobaltPrimary = Color(0xFF2B5CFF)
-val CobaltContainerLight = Color(0xFFE6ECFF)
-val CobaltDark = Color(0xFF7092FF)
-val CobaltContainerDark = Color(0xFF1D2D66)
+val AmberGold = Color(0xFFFFB020)
+val AmberContainer = Color(0xFF3E2A08)
 
-val CoralSecondary = Color(0xFFFF5A4E)
-val CoralContainerLight = Color(0xFFFFEAE8)
-val CoralDark = Color(0xFFFF867D)
-val CoralContainerDark = Color(0xFF5C211D)
+val CinemaViolet = Color(0xFF8B5CF6)
+val VioletContainer = Color(0xFF26174F)
 
-val MintTertiary = Color(0xFF10B981)
-val MintContainerLight = Color(0xFFDDF8EE)
-val MintDark = Color(0xFF4CD6A8)
-val MintContainerDark = Color(0xFF114031)
-
-// Preset platform colors used for custom app color picker & catalog defaults
-val PlatformPaletteHex = listOf(
-    0xFF2B5CFFL, // Cobalt
-    0xFFFF5A4EL, // Coral
-    0xFF10B981L, // Mint
-    0xFFE1306CL, // Rose / Instagram
-    0xFF111827L, // Charcoal / X
-    0xFFFF0033L, // Crimson / YouTube
-    0xFFFF4500L, // Orange / Reddit
-    0xFF0A66C2L, // LinkedIn Blue
-    0xFF9146FFL, // Twitch Violet
-    0xFF0085FFL, // Sky / Bluesky
-    0xFF5865F2L, // Indigo / Discord
-    0xFFF59E0BL, // Amber
-)
+val EmeraldMint = Color(0xFF10B981)
+val EmeraldContainer = Color(0xFF0D3327)

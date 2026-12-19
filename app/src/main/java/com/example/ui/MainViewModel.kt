@@ -1,21 +1,28 @@
 package com.example.ui
 
 import android.app.Application
-import android.net.Uri
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.local.PreferencesRepository
-import com.example.data.local.UnifyDatabase
-import com.example.data.local.UserPreferences
-import com.example.data.model.AppDestination
-import com.example.data.model.LayoutMode
-import com.example.data.model.SocialAppEntity
-import com.example.data.model.SocialCategory
-import com.example.data.model.WorkspacePresetEntity
-import com.example.data.repository.UnifyRepository
-import com.example.ui.theme.AppThemeMode
-import com.example.ui.webview.WebPaneMeta
-import com.example.ui.webview.WebViewPool
+import com.example.data.local.DramaCatalog
+import com.example.data.local.MeloDatabase
+import com.example.data.local.PlayerPreferences
+import com.example.data.local.PlayerPreferencesRepository
+import com.example.data.model.AppTab
+import com.example.data.model.AudioTrack
+import com.example.data.model.DramaEpisode
+import com.example.data.model.DramaGenre
+import com.example.data.model.DramaSeries
+import com.example.data.model.EpisodeCommentEntity
+import com.example.data.model.EpisodeStateEntity
+import com.example.data.model.MyListFilter
+import com.example.data.model.PayoutMethod
+import com.example.data.model.RewardTransactionEntity
+import com.example.data.model.SeriesStateEntity
+import com.example.data.model.SubtitleLanguage
+import com.example.data.model.WalletStateEntity
+import com.example.data.repository.MeloRepository
+import com.example.ui.ads.AdManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,521 +33,447 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-sealed interface UiMessage {
-    data class Info(val text: String) : UiMessage
-    data class DeletedCustomApp(val app: SocialAppEntity) : UiMessage
-}
-
-data class UnifyUiState(
-    val allApps: List<SocialAppEntity> = emptyList(),
-    val selectedApps: List<SocialAppEntity> = emptyList(),
-    val presets: List<WorkspacePresetEntity> = emptyList(),
-    val preferences: UserPreferences = UserPreferences(),
-    val currentDestination: AppDestination = AppDestination.HUB,
-    val layoutMode: LayoutMode = LayoutMode.SPLIT_VERTICAL,
-    val activePaneIds: List<String> = emptyList(),
-    val focusedPaneIndex: Int = 0,
-    val splitRatio: Float = 0.5f,
-    val isChromeVisible: Boolean = true,
+data class MeloUiState(
+    val allSeries: List<DramaSeries> = DramaCatalog.allSeries,
+    val allEpisodes: List<DramaEpisode> = DramaCatalog.allEpisodes,
+    val seriesStates: Map<String, SeriesStateEntity> = emptyMap(),
+    val episodeStates: Map<String, EpisodeStateEntity> = emptyMap(),
+    val commentsByEpisode: Map<String, List<EpisodeCommentEntity>> = emptyMap(),
+    val wallet: WalletStateEntity = WalletStateEntity(),
+    val transactions: List<RewardTransactionEntity> = emptyList(),
+    val preferences: PlayerPreferences = PlayerPreferences(),
+    val currentTab: AppTab = AppTab.DISCOVER,
+    val selectedGenre: DramaGenre = DramaGenre.ALL,
     val searchQuery: String = "",
-    val selectedCategory: SocialCategory = SocialCategory.ALL,
-    val paneStates: Map<String, WebPaneMeta> = emptyMap(),
-    val isLoaded: Boolean = false,
+    val myListFilter: MyListFilter = MyListFilter.SAVED,
+    val detailSeriesId: String? = null,
+    val activeReelEpisodeId: String = DramaCatalog.allEpisodes.first().id,
+    val isReelSeriesOnly: Boolean = false,
 ) {
-    fun appById(id: String): SocialAppEntity? = allApps.firstOrNull { it.id == id }
-
-    fun activePaneApps(): List<SocialAppEntity> {
-        val maxPanes = layoutMode.maxPanes
-        val resolved = activePaneIds.mapNotNull { id -> selectedApps.firstOrNull { it.id == id } }
-        val fallback = if (resolved.isEmpty()) selectedApps else resolved + selectedApps.filter { s -> resolved.none { it.id == s.id } }
-        return fallback.take(maxPanes)
-    }
-
-    fun filteredDirectoryApps(): List<SocialAppEntity> {
-        return allApps.filter { app ->
-            val matchesCategory = when (selectedCategory) {
-                SocialCategory.ALL -> true
-                SocialCategory.CUSTOM -> app.isCustom || app.categoryEnum() == SocialCategory.CUSTOM
-                else -> app.categoryEnum() == selectedCategory
-            }
-            val query = searchQuery.trim().lowercase()
-            val matchesQuery = query.isEmpty() ||
-                app.name.lowercase().contains(query) ||
-                app.description.lowercase().contains(query) ||
-                app.url.lowercase().contains(query)
-            matchesCategory && matchesQuery
+    fun filteredSeries(): List<DramaSeries> {
+        val query = searchQuery.trim().lowercase()
+        return allSeries.filter { series ->
+            val genreOk = selectedGenre == DramaGenre.ALL || selectedGenre in series.genres
+            val queryOk = query.isEmpty() ||
+                series.title.lowercase().contains(query) ||
+                series.tagline.lowercase().contains(query) ||
+                series.genres.any { it.label.lowercase().contains(query) } ||
+                series.cast.any { it.lowercase().contains(query) }
+            genreOk && queryOk
         }
     }
+
+    fun detailSeries(): DramaSeries? = detailSeriesId?.let { DramaCatalog.seriesById(it) }
+
+    fun savedSeries(): List<DramaSeries> =
+        allSeries.filter { seriesStates[it.id]?.isSaved == true }
+
+    fun continueWatchingSeries(): List<Pair<DramaSeries, SeriesStateEntity>> =
+        seriesStates.values
+            .filter { it.lastProgress > 0.02f }
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { state ->
+                DramaCatalog.seriesById(state.seriesId)?.let { it to state }
+            }
+
+    fun likedEpisodes(): List<Pair<DramaSeries, DramaEpisode>> =
+        episodeStates.values
+            .filter { it.isLiked }
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { state ->
+                val ep = DramaCatalog.episodeById(state.episodeId) ?: return@mapNotNull null
+                val series = DramaCatalog.seriesById(ep.seriesId) ?: return@mapNotNull null
+                series to ep
+            }
+
+    fun offlineEpisodes(): List<Pair<DramaSeries, DramaEpisode>> =
+        episodeStates.values
+            .filter { it.isOfflineSaved }
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { state ->
+                val ep = DramaCatalog.episodeById(state.episodeId) ?: return@mapNotNull null
+                val series = DramaCatalog.seriesById(ep.seriesId) ?: return@mapNotNull null
+                series to ep
+            }
+
+    fun reelFeedEpisodes(): List<DramaEpisode> {
+        val activeEp = DramaCatalog.episodeById(activeReelEpisodeId)
+        return if (isReelSeriesOnly && activeEp != null) {
+            DramaCatalog.seriesById(activeEp.seriesId)?.episodes ?: allEpisodes
+        } else {
+            val firstPass = allSeries.flatMap { it.episodes.take(2) }
+            val rest = allEpisodes.filter { it !in firstPass }
+            firstPass + rest
+        }
+    }
+
+    fun isCheckedInToday(): Boolean {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        return wallet.lastCheckInDayKey == today
+    }
+
+    fun isTaskReady(taskId: String): Boolean = when (taskId) {
+        "task_save" -> savedCount() > 0
+        "task_like" -> likedCount() > 0
+        "task_comment" -> commentsByEpisode.values.flatten().any { it.isMine }
+        "task_offline" -> offlineCount() > 0
+        "task_subs" -> wallet.switchedSubtitlesOnce
+        else -> false
+    }
+
+    fun episodesWatchedCount(): Int =
+        episodeStates.values.count { it.progress > 0.1f || it.isCompleted }
+
+    fun savedCount(): Int = seriesStates.values.count { it.isSaved }
+    fun likedCount(): Int = episodeStates.values.count { it.isLiked }
+    fun offlineCount(): Int = episodeStates.values.count { it.isOfflineSaved }
 }
+
+private data class LocalNavState(
+    val tab: AppTab = AppTab.DISCOVER,
+    val selectedGenre: DramaGenre = DramaGenre.ALL,
+    val searchQuery: String = "",
+    val myListFilter: MyListFilter = MyListFilter.SAVED,
+    val detailSeriesId: String? = null,
+    val activeReelEpisodeId: String = DramaCatalog.allEpisodes.first().id,
+    val isReelSeriesOnly: Boolean = false,
+)
+
+private data class DbBundle(
+    val seriesStates: List<SeriesStateEntity>,
+    val episodeStates: List<EpisodeStateEntity>,
+    val comments: List<EpisodeCommentEntity>,
+    val wallet: WalletStateEntity,
+    val transactions: List<RewardTransactionEntity>,
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = UnifyRepository(
-        dao = UnifyDatabase.getInstance(application).unifyDao(),
-        prefs = PreferencesRepository(application),
+    private val repository = MeloRepository(
+        dao = MeloDatabase.getInstance(application).meloDao(),
+        prefs = PlayerPreferencesRepository(application),
     )
 
-    val webViewPool = WebViewPool()
+    private val navState = MutableStateFlow(LocalNavState())
+    private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
-    private val localNavState = MutableStateFlow(LocalNavState())
-    private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 4)
-    val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
+    private val dbBundle = combine(
+        repository.seriesStates,
+        repository.episodeStates,
+        repository.comments,
+        repository.wallet,
+        repository.transactions,
+    ) { seriesList, episodeList, commentList, wallet, txList ->
+        DbBundle(
+            seriesStates = seriesList,
+            episodeStates = episodeList,
+            comments = commentList,
+            wallet = wallet ?: WalletStateEntity(),
+            transactions = txList,
+        )
+    }
 
-    private var didApplyInitialPrefs = false
-
-    val uiState: StateFlow<UnifyUiState> = combine(
-        repository.allApps,
-        repository.presets,
-        repository.userPreferences,
-        localNavState,
-        webViewPool.paneStates,
-    ) { apps, presets, prefs, local, paneStates ->
-        webViewPool.openExternalLinksAutomatically = prefs.openExternalLinks
-
-        if (!didApplyInitialPrefs && apps.isNotEmpty()) {
-            didApplyInitialPrefs = true
-            localNavState.update {
-                it.copy(
-                    layoutMode = prefs.defaultLayoutMode,
-                    activePaneIds = prefs.activePaneIds,
-                    splitRatio = prefs.splitRatio,
-                )
-            }
-        }
-
-        val selected = apps.filter { it.isSelected }
-        val chosenPaneIds = local.activePaneIds.ifEmpty { prefs.activePaneIds }
-            .filter { id -> selected.any { it.id == id } }
-            .ifEmpty { selected.take(4).map { it.id } }
-
-        UnifyUiState(
-            allApps = apps,
-            selectedApps = selected,
-            presets = presets,
+    val uiState: StateFlow<MeloUiState> = combine(
+        dbBundle,
+        repository.preferences,
+        navState,
+    ) { bundle, prefs, nav ->
+        MeloUiState(
+            seriesStates = bundle.seriesStates.associateBy { it.seriesId },
+            episodeStates = bundle.episodeStates.associateBy { it.episodeId },
+            commentsByEpisode = bundle.comments.groupBy { it.episodeId },
+            wallet = bundle.wallet,
+            transactions = bundle.transactions,
             preferences = prefs,
-            currentDestination = local.destination,
-            layoutMode = local.layoutMode,
-            activePaneIds = chosenPaneIds,
-            focusedPaneIndex = local.focusedPaneIndex.coerceIn(0, (chosenPaneIds.size - 1).coerceAtLeast(0)),
-            splitRatio = local.splitRatio,
-            isChromeVisible = local.isChromeVisible,
-            searchQuery = local.searchQuery,
-            selectedCategory = local.selectedCategory,
-            paneStates = paneStates,
-            isLoaded = apps.isNotEmpty(),
+            currentTab = nav.tab,
+            selectedGenre = nav.selectedGenre,
+            searchQuery = nav.searchQuery,
+            myListFilter = nav.myListFilter,
+            detailSeriesId = nav.detailSeriesId,
+            activeReelEpisodeId = nav.activeReelEpisodeId,
+            isReelSeriesOnly = nav.isReelSeriesOnly,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UnifyUiState(),
+        initialValue = MeloUiState(),
     )
 
     init {
-        webViewPool.onExternalLinkBlocked = { host ->
-            _messages.tryEmit(UiMessage.Info("Could not open external link ($host)"))
-        }
         viewModelScope.launch {
             repository.ensureSeeded()
         }
     }
 
-    override fun onCleared() {
-        webViewPool.destroyAll()
-        super.onCleared()
-    }
-
-    fun navigateTo(destination: AppDestination) {
-        localNavState.update {
+    fun selectTab(tab: AppTab) {
+        navState.update {
             it.copy(
-                destination = destination,
-                isChromeVisible = true,
+                tab = tab,
+                detailSeriesId = null,
+                isReelSeriesOnly = if (tab == AppTab.FOR_YOU && it.tab != AppTab.FOR_YOU) false else it.isReelSeriesOnly,
             )
         }
+    }
+
+    fun setGenre(genre: DramaGenre) {
+        navState.update { it.copy(selectedGenre = genre) }
     }
 
     fun setSearchQuery(query: String) {
-        localNavState.update { it.copy(searchQuery = query) }
+        navState.update { it.copy(searchQuery = query) }
     }
 
-    fun setCategory(category: SocialCategory) {
-        localNavState.update { it.copy(selectedCategory = category) }
+    fun setMyListFilter(filter: MyListFilter) {
+        navState.update { it.copy(myListFilter = filter) }
     }
 
-    fun setLayoutMode(mode: LayoutMode) {
-        val currentState = uiState.value
-        val expandedPanes = currentState.activePaneIds.toMutableList()
-        if (mode.maxPanes > expandedPanes.size) {
-            currentState.selectedApps.forEach { app ->
-                if (app.id !in expandedPanes && expandedPanes.size < mode.maxPanes) {
-                    expandedPanes.add(app.id)
-                }
-            }
-        }
-        localNavState.update {
+    fun openSeriesDetail(seriesId: String) {
+        navState.update { it.copy(detailSeriesId = seriesId) }
+    }
+
+    fun closeSeriesDetail() {
+        navState.update { it.copy(detailSeriesId = null) }
+    }
+
+    fun playEpisode(episode: DramaEpisode, seriesOnly: Boolean = true) {
+        navState.update {
             it.copy(
-                layoutMode = mode,
-                activePaneIds = expandedPanes,
+                tab = AppTab.FOR_YOU,
+                detailSeriesId = null,
+                activeReelEpisodeId = episode.id,
+                isReelSeriesOnly = seriesOnly,
             )
         }
+    }
+
+    fun resumeSeries(series: DramaSeries) {
+        val lastEpNum = uiState.value.seriesStates[series.id]?.lastEpisodeNumber ?: 1
+        val episode = series.episodes.firstOrNull { it.episodeNumber == lastEpNum }
+            ?: series.episodes.first()
+        playEpisode(episode, seriesOnly = true)
+    }
+
+    fun setActiveReelEpisode(episodeId: String) {
+        navState.update { it.copy(activeReelEpisodeId = episodeId) }
+    }
+
+    fun toggleSaveSeries(series: DramaSeries) {
         viewModelScope.launch {
-            repository.setActivePaneIds(expandedPanes)
-        }
-    }
-
-    fun setSplitRatio(ratio: Float) {
-        val clamped = ratio.coerceIn(0.25f, 0.75f)
-        localNavState.update { it.copy(splitRatio = clamped) }
-    }
-
-    fun persistSplitRatio() {
-        val ratio = localNavState.value.splitRatio
-        viewModelScope.launch {
-            repository.setSplitRatio(ratio)
-        }
-    }
-
-    fun toggleChromeVisible() {
-        localNavState.update { it.copy(isChromeVisible = !it.isChromeVisible) }
-    }
-
-    fun showChrome() {
-        localNavState.update { it.copy(isChromeVisible = true) }
-    }
-
-    fun toggleAppSelection(app: SocialAppEntity) {
-        viewModelScope.launch {
-            val newSelected = !app.isSelected
-            repository.setAppSelected(app.id, newSelected)
-            if (!newSelected && !uiState.value.preferences.keepSessionsAlive) {
-                webViewPool.evict(app.id)
-            }
-            if (!newSelected) {
-                val updatedPanes = uiState.value.activePaneIds.filterNot { it == app.id }
-                localNavState.update { it.copy(activePaneIds = updatedPanes) }
-                repository.setActivePaneIds(updatedPanes)
-            } else {
-                _messages.tryEmit(UiMessage.Info("Added ${app.name} to your deck"))
-            }
-        }
-    }
-
-    fun moveSelectedApp(appId: String, direction: Int) {
-        viewModelScope.launch {
-            val current = uiState.value.allApps
-            val selected = current.filter { it.isSelected }.toMutableList()
-            val unselected = current.filter { !it.isSelected }
-            val index = selected.indexOfFirst { it.id == appId }
-            val targetIndex = index + direction
-            if (index == -1 || targetIndex !in selected.indices) return@launch
-            val item = selected.removeAt(index)
-            selected.add(targetIndex, item)
-            repository.updateAppOrder(selected + unselected)
-        }
-    }
-
-    fun launchSingleApp(appId: String) {
-        val current = uiState.value.activePaneIds.toMutableList()
-        current.remove(appId)
-        current.add(0, appId)
-        localNavState.update {
-            it.copy(
-                destination = AppDestination.SPACES,
-                layoutMode = LayoutMode.SINGLE,
-                activePaneIds = current,
-                focusedPaneIndex = 0,
-                isChromeVisible = true,
+            val saved = repository.toggleSaveSeries(series.id)
+            _toastMessage.tryEmit(
+                if (saved) "Saved \"${series.title}\" to My List"
+                else "Removed \"${series.title}\" from My List",
             )
         }
+    }
+
+    fun toggleLikeEpisode(episode: DramaEpisode) {
         viewModelScope.launch {
-            repository.setActivePaneIds(current)
+            repository.toggleLikeEpisode(episode.seriesId, episode.id)
         }
     }
 
-    fun launchTogether(preferredLayout: LayoutMode? = null) {
-        val selected = uiState.value.selectedApps
-        if (selected.isEmpty()) {
-            navigateTo(AppDestination.APPS)
-            _messages.tryEmit(UiMessage.Info("Select at least one app first"))
-            return
+    fun markEpisodeLiked(episode: DramaEpisode) {
+        if (uiState.value.episodeStates[episode.id]?.isLiked != true) {
+            toggleLikeEpisode(episode)
         }
-        val targetLayout = preferredLayout ?: when {
-            selected.size == 1 -> LayoutMode.SINGLE
-            uiState.value.layoutMode == LayoutMode.SINGLE -> LayoutMode.SPLIT_VERTICAL
-            else -> uiState.value.layoutMode
-        }
-        val current = uiState.value.activePaneIds.toMutableList()
-        selected.forEach { app ->
-            if (app.id !in current) current.add(app.id)
-        }
-        localNavState.update {
-            it.copy(
-                destination = AppDestination.SPACES,
-                layoutMode = targetLayout,
-                activePaneIds = current,
-                isChromeVisible = true,
+    }
+
+    fun toggleOfflineEpisode(episode: DramaEpisode) {
+        viewModelScope.launch {
+            val saved = repository.toggleOfflineEpisode(episode.seriesId, episode.id)
+            _toastMessage.tryEmit(
+                if (saved) "Bookmarked Ep ${episode.episodeNumber} for offline queue"
+                else "Removed Ep ${episode.episodeNumber} from offline queue",
             )
         }
-        viewModelScope.launch {
-            repository.setActivePaneIds(current)
-        }
     }
 
-    fun addAppToSplit(appId: String) {
-        val current = uiState.value.activePaneIds.toMutableList()
-        if (current.contains(appId)) {
-            current.remove(appId)
-        }
-        if (current.isEmpty()) {
-            current.add(appId)
-        } else if (current.size == 1) {
-            current.add(appId)
-        } else {
-            current[1] = appId
-        }
-        val newLayout = if (current.size >= 2) {
-            if (uiState.value.layoutMode == LayoutMode.SINGLE) LayoutMode.SPLIT_VERTICAL else uiState.value.layoutMode
-        } else {
-            LayoutMode.SINGLE
-        }
-        localNavState.update {
-            it.copy(
-                destination = AppDestination.SPACES,
-                layoutMode = newLayout,
-                activePaneIds = current,
-                isChromeVisible = true,
+    fun saveWatchProgress(episode: DramaEpisode, progress: Float) {
+        viewModelScope.launch {
+            repository.updateWatchProgress(
+                seriesId = episode.seriesId,
+                episodeId = episode.id,
+                episodeNumber = episode.episodeNumber,
+                progress = progress,
             )
         }
+    }
+
+    fun recordWatchTick(seconds: Int, completedRing: Boolean) {
         viewModelScope.launch {
-            repository.setActivePaneIds(current)
-        }
-    }
-
-    fun launchPreset(preset: WorkspacePresetEntity) {
-        val allIds = uiState.value.allApps.map { it.id }.toSet()
-        val validIds = preset.appIds().filter { it in allIds }
-        if (validIds.isEmpty()) {
-            _messages.tryEmit(UiMessage.Info("Apps for this preset are no longer available"))
-            return
-        }
-        viewModelScope.launch {
-            // Ensure preset apps are selected in the deck
-            validIds.forEach { id ->
-                repository.setAppSelected(id, true)
-            }
-            val layout = if (validIds.size == 1) LayoutMode.SINGLE else preset.layoutModeEnum()
-            localNavState.update {
-                it.copy(
-                    destination = AppDestination.SPACES,
-                    layoutMode = layout,
-                    activePaneIds = validIds,
-                    isChromeVisible = true,
-                )
-            }
-            repository.setActivePaneIds(validIds)
-        }
-    }
-
-    fun swapPanes(firstIndex: Int = 0, secondIndex: Int = 1) {
-        val panes = uiState.value.activePaneIds.toMutableList()
-        if (firstIndex !in panes.indices || secondIndex !in panes.indices) return
-        val temp = panes[firstIndex]
-        panes[firstIndex] = panes[secondIndex]
-        panes[secondIndex] = temp
-        localNavState.update { it.copy(activePaneIds = panes) }
-        viewModelScope.launch {
-            repository.setActivePaneIds(panes)
-        }
-    }
-
-    fun replacePaneApp(paneIndex: Int, newAppId: String) {
-        val panes = uiState.value.activePaneIds.toMutableList()
-        val existingIdx = panes.indexOf(newAppId)
-        if (existingIdx != -1 && paneIndex in panes.indices && existingIdx != paneIndex) {
-            // Swap positions so no duplicate pane appears
-            val temp = panes[paneIndex]
-            panes[paneIndex] = newAppId
-            panes[existingIdx] = temp
-        } else if (paneIndex in panes.indices) {
-            panes[paneIndex] = newAppId
-        } else {
-            panes.add(newAppId)
-        }
-        localNavState.update { it.copy(activePaneIds = panes, focusedPaneIndex = paneIndex) }
-        viewModelScope.launch {
-            repository.setActivePaneIds(panes)
-        }
-    }
-
-    fun focusPane(appId: String) {
-        val panes = uiState.value.activePaneIds.toMutableList()
-        panes.remove(appId)
-        panes.add(0, appId)
-        localNavState.update {
-            it.copy(
-                layoutMode = LayoutMode.SINGLE,
-                activePaneIds = panes,
-                focusedPaneIndex = 0,
-            )
-        }
-        viewModelScope.launch { repository.setActivePaneIds(panes) }
-    }
-
-    fun selectActiveAppChip(appId: String) {
-        val state = uiState.value
-        if (state.layoutMode == LayoutMode.SINGLE) {
-            launchSingleApp(appId)
-        } else {
-            val active = state.activePaneApps().map { it.id }
-            if (appId in active) {
-                // Already visible — focus its index
-                val idx = active.indexOf(appId)
-                localNavState.update { it.copy(focusedPaneIndex = idx) }
-            } else {
-                replacePaneApp(state.focusedPaneIndex, appId)
+            val earned = repository.recordWatchSeconds(seconds, completedRing)
+            if (earned > 0L) {
+                _toastMessage.tryEmit("+$earned coins earned!")
             }
         }
     }
 
-    fun togglePaneDesktopMode(app: SocialAppEntity) {
-        val effectiveNext = !isEffectiveDesktopMode(app)
+    fun onRewardedAdCompleted() {
         viewModelScope.launch {
-            repository.setAppPreferDesktop(app.id, effectiveNext)
-            webViewPool.setDesktopMode(app.id, effectiveNext)
+            val earned = repository.recordRewardedAdBonus(AdManager.REWARDED_AD_COIN_BONUS)
+            _toastMessage.tryEmit("+${"%,d".format(earned)} coins from rewarded ad!")
         }
     }
 
-    fun isEffectiveDesktopMode(app: SocialAppEntity): Boolean {
-        return app.preferDesktop || uiState.value.preferences.globalDesktopMode
+    fun showMessage(msg: String) {
+        _toastMessage.tryEmit(msg)
     }
 
-    fun addCustomApp(
-        name: String,
-        url: String,
-        category: SocialCategory,
-        accentColorHex: Long,
-        description: String,
+    fun claimDailyCheckIn() {
+        viewModelScope.launch {
+            repository.claimDailyCheckIn().fold(
+                onSuccess = { reward -> _toastMessage.tryEmit("+${"%,d".format(reward)} daily check-in coins!") },
+                onFailure = { err -> _toastMessage.tryEmit(err.message ?: "Already claimed") },
+            )
+        }
+    }
+
+    fun claimMilestone(milestoneId: String) {
+        viewModelScope.launch {
+            repository.claimMilestone(milestoneId).fold(
+                onSuccess = { reward -> _toastMessage.tryEmit("+${"%,d".format(reward)} milestone coins!") },
+                onFailure = { err -> _toastMessage.tryEmit(err.message ?: "Not unlocked yet") },
+            )
+        }
+    }
+
+    fun claimStarterTask(taskId: String) {
+        viewModelScope.launch {
+            repository.claimStarterTask(taskId).fold(
+                onSuccess = { reward -> _toastMessage.tryEmit("+${"%,d".format(reward)} task coins!") },
+                onFailure = { err -> _toastMessage.tryEmit(err.message ?: "Already claimed") },
+            )
+        }
+    }
+
+    fun bindReferralCode(code: String, onComplete: (String?) -> Unit) {
+        viewModelScope.launch {
+            repository.bindReferralCode(code).fold(
+                onSuccess = { bonus ->
+                    _toastMessage.tryEmit("+${"%,d".format(bonus)} referral bonus credited!")
+                    onComplete(null)
+                },
+                onFailure = { err ->
+                    onComplete(err.message ?: "Invalid invite code")
+                },
+            )
+        }
+    }
+
+    fun convertCoins(coins: Long, onComplete: (String?) -> Unit) {
+        viewModelScope.launch {
+            repository.convertCoinsToCash(coins).fold(
+                onSuccess = { added ->
+                    _toastMessage.tryEmit("Converted to ₱${String.format(Locale.US, "%.2f", added)}")
+                    onComplete(null)
+                },
+                onFailure = { err ->
+                    onComplete(err.message ?: "Unable to convert coins")
+                },
+            )
+        }
+    }
+
+    fun requestDemoWithdrawal(
+        amountPhp: Double,
+        method: PayoutMethod,
+        account: String,
         onComplete: (String?) -> Unit,
     ) {
         viewModelScope.launch {
-            val result = repository.addCustomApp(name, url, category, accentColorHex, description)
-            result.fold(
-                onSuccess = { app ->
-                    _messages.tryEmit(UiMessage.Info("Added ${app.name} to your deck"))
+            repository.requestDemoWithdrawal(amountPhp, method, account).fold(
+                onSuccess = {
+                    _toastMessage.tryEmit("Demo payout request recorded (${method.label})")
                     onComplete(null)
                 },
-                onFailure = { error ->
-                    onComplete(error.message ?: "Invalid input")
+                onFailure = { err ->
+                    onComplete(err.message ?: "Unable to submit payout")
                 },
             )
         }
     }
 
-    fun deleteCustomApp(app: SocialAppEntity) {
+    fun addComment(episodeId: String, text: String) {
         viewModelScope.launch {
-            webViewPool.evict(app.id)
-            repository.deleteCustomApp(app.id)
-            _messages.tryEmit(UiMessage.DeletedCustomApp(app))
+            repository.addComment(episodeId, text)
+            _toastMessage.tryEmit("Comment posted")
         }
     }
 
-    fun restoreApp(app: SocialAppEntity) {
+    fun deleteComment(id: Long) {
+        viewModelScope.launch { repository.deleteComment(id) }
+    }
+
+    fun setSubtitleLanguage(lang: SubtitleLanguage) {
         viewModelScope.launch {
-            repository.restoreApp(app)
+            repository.setSubtitleLanguage(lang)
+            repository.markSwitchedSubtitlesOnce()
+            _toastMessage.tryEmit("Subtitles: ${lang.label}")
         }
     }
 
-    fun saveCurrentAsPreset(name: String, onComplete: (String?) -> Unit) {
-        val state = uiState.value
-        val activeIds = state.activePaneApps().map { it.id }
+    fun setAudioTrack(track: AudioTrack) {
         viewModelScope.launch {
-            val result = repository.savePreset(name, state.layoutMode, activeIds)
-            result.fold(
-                onSuccess = { preset ->
-                    _messages.tryEmit(UiMessage.Info("Saved preset \"${preset.name}\""))
-                    onComplete(null)
-                },
-                onFailure = { error ->
-                    onComplete(error.message ?: "Could not save preset")
-                },
-            )
+            repository.setAudioTrack(track)
+            _toastMessage.tryEmit("Audio: ${track.label}")
         }
     }
 
-    fun deletePreset(id: String) {
-        viewModelScope.launch {
-            repository.deletePreset(id)
-            _messages.tryEmit(UiMessage.Info("Preset deleted"))
+    fun setAutoPlayNext(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoPlayNext(enabled) }
+    }
+
+    fun setShowCaptions(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowCaptions(enabled) }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        viewModelScope.launch { repository.setPlaybackSpeed(speed) }
+    }
+
+    fun notifyCopiedReferral() {
+        _toastMessage.tryEmit("Invite code copied")
+    }
+
+    fun shareEpisode(series: DramaSeries, episode: DramaEpisode) {
+        val code = uiState.value.wallet.myReferralCode
+        val shareText = "Watching \"${series.title}\" — Ep ${episode.episodeNumber}: ${episode.title} on Mudano AI Box! Use my invite code $code."
+        sharePlainText(shareText, "Share episode")
+    }
+
+    fun shareReferralCode() {
+        val code = uiState.value.wallet.myReferralCode
+        sharePlainText(
+            "Join me on Mudano AI Box for bite-sized vertical short dramas! Enter my invite code $code for +5,000 starter coins.",
+            "Invite friends",
+        )
+    }
+
+    private fun sharePlainText(text: String, title: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
-    }
-
-    fun setDefaultLayoutMode(mode: LayoutMode) {
-        localNavState.update { it.copy(layoutMode = mode) }
-        viewModelScope.launch { repository.setDefaultLayoutMode(mode) }
-    }
-
-    fun setGlobalDesktopMode(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setGlobalDesktopMode(enabled)
-            uiState.value.activePaneApps().forEach { app ->
-                webViewPool.setDesktopMode(app.id, enabled || app.preferDesktop)
+        runCatching {
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            getApplication<Application>().startActivity(chooser)
+        }.onFailure {
+            _toastMessage.tryEmit("Unable to open share menu")
         }
     }
 
-    fun setKeepSessionsAlive(enabled: Boolean) {
+    fun resetWatchData() {
         viewModelScope.launch {
-            repository.setKeepSessionsAlive(enabled)
-            if (!enabled) {
-                webViewPool.evictExcept(uiState.value.activePaneApps().map { it.id }.toSet())
-            }
+            repository.resetAllData()
+            _toastMessage.tryEmit("Watch data and demo wallet reset")
         }
     }
-
-    fun setOpenExternalLinks(enabled: Boolean) {
-        webViewPool.openExternalLinksAutomatically = enabled
-        viewModelScope.launch { repository.setOpenExternalLinks(enabled) }
-    }
-
-    fun clearAllBrowserData() {
-        webViewPool.clearAllCookiesAndCache(getApplication())
-        _messages.tryEmit(UiMessage.Info("Cookies and cache cleared"))
-    }
-
-    fun resetAllDefaults() {
-        viewModelScope.launch {
-            webViewPool.destroyAll()
-            repository.resetDefaults()
-            localNavState.update {
-                LocalNavState(
-                    destination = AppDestination.HUB,
-                    layoutMode = LayoutMode.SPLIT_VERTICAL,
-                    activePaneIds = listOf("youtube", "instagram"),
-                )
-            }
-            _messages.tryEmit(UiMessage.Info("Deck reset to default apps"))
-        }
-    }
-
-    fun openUrlExternally(url: String) {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
-        val opened = WebViewPool.openExternally(getApplication(), uri)
-        if (!opened) {
-            _messages.tryEmit(UiMessage.Info("No external browser available"))
-        }
-    }
-
-    private data class LocalNavState(
-        val destination: AppDestination = AppDestination.HUB,
-        val layoutMode: LayoutMode = LayoutMode.SPLIT_VERTICAL,
-        val activePaneIds: List<String> = emptyList(),
-        val focusedPaneIndex: Int = 0,
-        val splitRatio: Float = 0.5f,
-        val isChromeVisible: Boolean = true,
-        val searchQuery: String = "",
-        val selectedCategory: SocialCategory = SocialCategory.ALL,
-    )
 }
