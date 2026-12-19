@@ -79,6 +79,7 @@ data class DramaEpisode(
     val hookLine: String,
     val captions: List<CaptionLine>,
     val tintHex: Long,
+    val videoUrl: String = "",
 )
 
 data class DramaSeries(
@@ -95,6 +96,8 @@ data class DramaSeries(
     val accentColorHex: Long,
     @param:DrawableRes val posterResId: Int,
     val episodes: List<DramaEpisode>,
+    val sourceLabel: String = "",
+    val isCloudPublished: Boolean = false,
 )
 
 data class WatchMilestone(

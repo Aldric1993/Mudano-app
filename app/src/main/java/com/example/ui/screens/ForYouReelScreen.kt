@@ -87,6 +87,9 @@ import com.example.data.model.DramaEpisode
 import com.example.data.model.DramaSeries
 import com.example.data.model.EarningsRules
 import com.example.data.model.SubtitleLanguage
+import android.net.Uri
+import android.widget.VideoView
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ui.MeloUiState
 import com.example.ui.components.AudioSubtitleSheet
 import com.example.ui.components.CommentsSheet
@@ -115,7 +118,7 @@ fun ForYouReelScreen(
     onOpenRewards: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val episodes = remember(uiState.isReelSeriesOnly, uiState.activeReelEpisodeId) {
+    val episodes = remember(uiState.isReelSeriesOnly, uiState.activeReelEpisodeId, uiState.allEpisodes.size) {
         uiState.reelFeedEpisodes()
     }
     val initialPage = remember(episodes, uiState.activeReelEpisodeId) {
@@ -143,7 +146,7 @@ fun ForYouReelScreen(
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val episode = episodes[page]
-            val series = DramaCatalog.seriesById(episode.seriesId) ?: return@VerticalPager
+            val series = uiState.allSeries.firstOrNull { it.id == episode.seriesId } ?: return@VerticalPager
             val isCurrentPage = pagerState.currentPage == page
             val epState = uiState.episodeStates[episode.id]
             val isLiked = epState?.isLiked == true
@@ -322,18 +325,50 @@ private fun ReelEpisodeStage(
                 )
             },
     ) {
-        // Atmospheric poster backdrop with subtle Ken-Burns motion
-        Image(
-            painter = painterResource(id = series.posterResId),
-            contentDescription = "${series.title} episode visual",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = if (isPlaying && isActive) zoom else 1.03f
-                    scaleY = if (isPlaying && isActive) zoom else 1.03f
+        // Real HTTPS MP4 playback for partner/studio uploaded dramas (falls back to poster on error)
+        var videoFailed by remember(episode.id, episode.videoUrl) { mutableStateOf(false) }
+        if (episode.videoUrl.startsWith("https://") && !videoFailed && isActive) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setVideoURI(Uri.parse(episode.videoUrl))
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = !autoPlayNext
+                            if (isPlaying) start()
+                        }
+                        setOnCompletionListener { onEpisodeEnded() }
+                        setOnErrorListener { _, _, _ ->
+                            videoFailed = true
+                            true
+                        }
+                    }
                 },
-        )
+                update = { vv ->
+                    if (isPlaying) {
+                        if (!vv.isPlaying) runCatching { vv.start() }
+                    } else {
+                        if (vv.isPlaying) runCatching { vv.pause() }
+                    }
+                },
+                onRelease = { vv ->
+                    runCatching { vv.stopPlayback() }
+                },
+            )
+        } else {
+            // Atmospheric poster backdrop with subtle Ken-Burns motion
+            Image(
+                painter = painterResource(id = series.posterResId),
+                contentDescription = "${series.title} episode visual",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = if (isPlaying && isActive) zoom else 1.03f
+                        scaleY = if (isPlaying && isActive) zoom else 1.03f
+                    },
+            )
+        }
 
         // Moody tint overlay for cinematic contrast
         Box(

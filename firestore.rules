@@ -1,0 +1,424 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Catch-all default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Shared helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isRecentTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'dstevenjean@gmail.com';
+    }
+
+    function isValidHttpsUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen
+        && (val == '' || val.matches('^https://.*'));
+    }
+
+    function isValidRequiredHttpsUrl(val, maxLen) {
+      return val is string && val.size() >= 10 && val.size() <= maxLen
+        && val.matches('^https://.*');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ------------------------------------------------------------------
+    // Schema validators
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'displayName', 'email', 'photoUrl', 'referralCode', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'displayName', 'email', 'photoUrl', 'referralCode', 'createdAt', 'updatedAt'
+      ])
+      && data.userId == userId
+      && isValidString(data.displayName, 1, 80)
+      && isValidString(data.email, 0, 160)
+      && isValidString(data.photoUrl, 0, 512)
+      && isValidString(data.referralCode, 4, 24)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+        'coinsBalance',
+        'lifetimeCoinsEarned',
+        'cashBalancePhp',
+        'checkInStreak',
+        'lastCheckInDayKey',
+        'watchSecondsToday',
+        'lastWatchDayKey',
+        'claimedMilestoneIds',
+        'claimedTaskIds',
+        'myReferralCode',
+        'boundReferralCode',
+        'inviteCount',
+        'switchedSubtitlesOnce',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'coinsBalance',
+        'lifetimeCoinsEarned',
+        'cashBalancePhp',
+        'checkInStreak',
+        'lastCheckInDayKey',
+        'watchSecondsToday',
+        'lastWatchDayKey',
+        'claimedMilestoneIds',
+        'claimedTaskIds',
+        'myReferralCode',
+        'boundReferralCode',
+        'inviteCount',
+        'switchedSubtitlesOnce',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.coinsBalance is int && data.coinsBalance >= 0 && data.coinsBalance <= 100000000
+      && data.lifetimeCoinsEarned is int && data.lifetimeCoinsEarned >= 0 && data.lifetimeCoinsEarned <= 100000000
+      && data.cashBalancePhp is number && data.cashBalancePhp >= 0 && data.cashBalancePhp <= 1000000
+      && data.checkInStreak is int && data.checkInStreak >= 0 && data.checkInStreak <= 7
+      && isValidString(data.lastCheckInDayKey, 0, 16)
+      && data.watchSecondsToday is int && data.watchSecondsToday >= 0 && data.watchSecondsToday <= 86400
+      && isValidString(data.lastWatchDayKey, 0, 16)
+      && data.claimedMilestoneIds is list && data.claimedMilestoneIds.size() <= 20
+      && data.claimedTaskIds is list && data.claimedTaskIds.size() <= 20
+      && isValidString(data.myReferralCode, 4, 24)
+      && isValidString(data.boundReferralCode, 0, 24)
+      && data.inviteCount is int && data.inviteCount >= 0 && data.inviteCount <= 100000
+      && data.switchedSubtitlesOnce is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSeriesState(data, seriesId) {
+      return data.keys().hasAll([
+        'seriesId', 'saved', 'lastEpisodeNumber', 'lastProgress', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'seriesId', 'saved', 'lastEpisodeNumber', 'lastProgress', 'createdAt', 'updatedAt'
+      ])
+      && data.seriesId == seriesId
+      && data.saved is bool
+      && data.lastEpisodeNumber is int && data.lastEpisodeNumber >= 1 && data.lastEpisodeNumber <= 500
+      && data.lastProgress is number && data.lastProgress >= 0 && data.lastProgress <= 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidEpisodeState(data, episodeId) {
+      return data.keys().hasAll([
+        'episodeId', 'seriesId', 'liked', 'offlineSaved', 'progress', 'completed', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'episodeId', 'seriesId', 'liked', 'offlineSaved', 'progress', 'completed', 'createdAt', 'updatedAt'
+      ])
+      && data.episodeId == episodeId
+      && isValidId(data.seriesId)
+      && data.liked is bool
+      && data.offlineSaved is bool
+      && data.progress is number && data.progress >= 0 && data.progress <= 1
+      && data.completed is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'type', 'title', 'coinsDelta', 'cashDeltaPhp', 'statusLabel', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'type', 'title', 'coinsDelta', 'cashDeltaPhp', 'statusLabel', 'createdAt'
+      ])
+      && data.type in ['EARNED', 'CONVERTED', 'WITHDRAWAL']
+      && isValidString(data.title, 1, 120)
+      && data.coinsDelta is int && data.coinsDelta >= -100000000 && data.coinsDelta <= 100000000
+      && data.cashDeltaPhp is number && data.cashDeltaPhp >= -1000000 && data.cashDeltaPhp <= 1000000
+      && isValidString(data.statusLabel, 1, 40)
+      && data.createdAt is timestamp;
+    }
+
+    function isValidComment(data, episodeId) {
+      return data.keys().hasAll([
+        'episodeId', 'authorId', 'authorName', 'text', 'likesCount', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'episodeId', 'authorId', 'authorName', 'text', 'likesCount', 'createdAt'
+      ])
+      && data.episodeId == episodeId
+      && isValidString(data.authorId, 1, 128)
+      && isValidString(data.authorName, 1, 60)
+      && isValidString(data.text, 1, 400)
+      && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+      && data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /users/{userId} — private profile & PII (owner only)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isRecentTimestamp(incoming().createdAt)
+        && isRecentTimestamp(incoming().updatedAt);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt'])
+        && incoming().userId == existing().userId
+        && incoming().referralCode == existing().referralCode
+        && incoming().createdAt == existing().createdAt
+        && isRecentTimestamp(incoming().updatedAt);
+      allow delete: if isOwner(userId);
+
+      // /users/{userId}/wallet/main
+      match /wallet/{walletId} {
+        allow get: if isOwner(userId) && walletId == 'main';
+        allow list: if false;
+        allow create: if isOwner(userId)
+          && walletId == 'main'
+          && isValidWallet(incoming())
+          && isRecentTimestamp(incoming().createdAt)
+          && isRecentTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId)
+          && walletId == 'main'
+          && isValidWallet(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'coinsBalance',
+            'lifetimeCoinsEarned',
+            'cashBalancePhp',
+            'checkInStreak',
+            'lastCheckInDayKey',
+            'watchSecondsToday',
+            'lastWatchDayKey',
+            'claimedMilestoneIds',
+            'claimedTaskIds',
+            'myReferralCode',
+            'boundReferralCode',
+            'inviteCount',
+            'switchedSubtitlesOnce',
+            'updatedAt'
+          ])
+          && incoming().createdAt == existing().createdAt
+          && isRecentTimestamp(incoming().updatedAt);
+        allow delete: if isOwner(userId) && walletId == 'main';
+      }
+
+      // /users/{userId}/seriesStates/{seriesId}
+      match /seriesStates/{seriesId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(seriesId)
+          && isValidSeriesState(incoming(), seriesId)
+          && isRecentTimestamp(incoming().createdAt)
+          && isRecentTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId)
+          && isValidSeriesState(incoming(), seriesId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'saved', 'lastEpisodeNumber', 'lastProgress', 'updatedAt'
+          ])
+          && incoming().seriesId == existing().seriesId
+          && incoming().createdAt == existing().createdAt
+          && isRecentTimestamp(incoming().updatedAt);
+        allow delete: if isOwner(userId);
+      }
+
+      // /users/{userId}/episodeStates/{episodeId}
+      match /episodeStates/{episodeId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(episodeId)
+          && isValidEpisodeState(incoming(), episodeId)
+          && isRecentTimestamp(incoming().createdAt)
+          && isRecentTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId)
+          && isValidEpisodeState(incoming(), episodeId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'liked', 'offlineSaved', 'progress', 'completed', 'updatedAt'
+          ])
+          && incoming().episodeId == existing().episodeId
+          && incoming().seriesId == existing().seriesId
+          && incoming().createdAt == existing().createdAt
+          && isRecentTimestamp(incoming().updatedAt);
+        allow delete: if isOwner(userId);
+      }
+
+      // /users/{userId}/transactions/{txId} — immutable ledger entries
+      match /transactions/{txId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(txId)
+          && isValidTransaction(incoming())
+          && isRecentTimestamp(incoming().createdAt);
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // /episodes/{episodeId}/comments/{commentId} — signed-in readable, no PII
+    // ------------------------------------------------------------------
+    match /episodes/{episodeId}/comments/{commentId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(episodeId)
+        && isValidId(commentId)
+        && isValidComment(incoming(), episodeId)
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && isRecentTimestamp(incoming().createdAt);
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().authorId == request.auth.uid;
+    }
+    // ------------------------------------------------------------------
+    // /dramaSubmissions/{submissionId} — creator-submitted dramas
+    // ------------------------------------------------------------------
+    function isValidGenre(g) {
+      return g in ['ROMANCE', 'REVENGE', 'FANTASY', 'THRILLER', 'MYSTERY', 'DRAMA'];
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll([
+        'title', 'tagline', 'synopsis', 'genre', 'audioBadge', 'cast',
+        'episodeNumber', 'episodeTitle', 'durationSec', 'videoUrl', 'posterUrl',
+        'rightsConfirmed', 'creatorId', 'creatorName', 'status', 'reviewNote',
+        'publishedDramaId', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'tagline', 'synopsis', 'genre', 'audioBadge', 'cast',
+        'episodeNumber', 'episodeTitle', 'durationSec', 'videoUrl', 'posterUrl',
+        'rightsConfirmed', 'creatorId', 'creatorName', 'status', 'reviewNote',
+        'publishedDramaId', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.title, 2, 80)
+      && isValidString(data.tagline, 2, 120)
+      && isValidString(data.synopsis, 5, 600)
+      && isValidGenre(data.genre)
+      && isValidString(data.audioBadge, 2, 40)
+      && data.cast is list && data.cast.size() <= 10
+      && data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 500
+      && isValidString(data.episodeTitle, 1, 80)
+      && data.durationSec is int && data.durationSec >= 10 && data.durationSec <= 1800
+      && isValidRequiredHttpsUrl(data.videoUrl, 512)
+      && isValidHttpsUrl(data.posterUrl, 512)
+      && data.rightsConfirmed is bool
+      && isValidString(data.creatorId, 1, 128)
+      && isValidString(data.creatorName, 1, 80)
+      && data.status in ['pending', 'approved', 'rejected']
+      && isValidString(data.reviewNote, 0, 300)
+      && isValidString(data.publishedDramaId, 0, 128)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedDrama(data) {
+      return data.keys().hasAll([
+        'title', 'tagline', 'synopsis', 'genre', 'audioBadge', 'cast',
+        'episodeNumber', 'episodeTitle', 'durationSec', 'videoUrl', 'posterUrl',
+        'creatorId', 'creatorName', 'sourceType', 'submissionId', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'tagline', 'synopsis', 'genre', 'audioBadge', 'cast',
+        'episodeNumber', 'episodeTitle', 'durationSec', 'videoUrl', 'posterUrl',
+        'creatorId', 'creatorName', 'sourceType', 'submissionId', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.title, 2, 80)
+      && isValidString(data.tagline, 2, 120)
+      && isValidString(data.synopsis, 5, 600)
+      && isValidGenre(data.genre)
+      && isValidString(data.audioBadge, 2, 40)
+      && data.cast is list && data.cast.size() <= 10
+      && data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 500
+      && isValidString(data.episodeTitle, 1, 80)
+      && data.durationSec is int && data.durationSec >= 10 && data.durationSec <= 1800
+      && isValidRequiredHttpsUrl(data.videoUrl, 512)
+      && isValidHttpsUrl(data.posterUrl, 512)
+      && isValidString(data.creatorId, 1, 128)
+      && isValidString(data.creatorName, 1, 80)
+      && data.sourceType in ['STUDIO', 'PARTNER']
+      && isValidString(data.submissionId, 0, 128)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /dramaSubmissions/{submissionId} {
+      allow get: if isSignedIn() && (isAdmin() || existing().creatorId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.creatorId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().reviewNote == ''
+        && incoming().publishedDramaId == ''
+        && incoming().rightsConfirmed == true
+        && isRecentTimestamp(incoming().createdAt)
+        && isRecentTimestamp(incoming().updatedAt);
+      allow update: if isAdmin()
+        && isValidSubmission(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewNote', 'publishedDramaId', 'updatedAt'
+        ])
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && isRecentTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin()
+        || (isSignedIn() && existing().creatorId == request.auth.uid && existing().status in ['pending', 'rejected']);
+    }
+
+    // ------------------------------------------------------------------
+    // /publishedDramas/{dramaId} — live approved partner & studio dramas
+    // ------------------------------------------------------------------
+    match /publishedDramas/{dramaId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(dramaId)
+        && isValidPublishedDrama(incoming())
+        && isRecentTimestamp(incoming().createdAt)
+        && isRecentTimestamp(incoming().updatedAt);
+      allow update: if isAdmin()
+        && isValidPublishedDrama(incoming())
+        && incoming().createdAt == existing().createdAt
+        && isRecentTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+    }
+  }
+}

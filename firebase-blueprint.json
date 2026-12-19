@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated watcher account profile and PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID (matches document ID)." },
+        "displayName": { "type": "string", "description": "Display name from Google Sign-In." },
+        "email": { "type": "string", "description": "Private email address from Google Sign-In." },
+        "photoUrl": { "type": "string", "description": "Profile avatar URL from Google Sign-In." },
+        "referralCode": { "type": "string", "description": "Unique shareable invite code." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "photoUrl", "referralCode", "createdAt", "updatedAt"]
+    },
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Per-user demo rewards wallet synced across devices (no real money transfers).",
+      "type": "object",
+      "properties": {
+        "coinsBalance": { "type": "integer", "description": "Current demo coin balance." },
+        "lifetimeCoinsEarned": { "type": "integer", "description": "Cumulative demo coins earned." },
+        "cashBalancePhp": { "type": "number", "description": "Simulated PHP cash balance." },
+        "checkInStreak": { "type": "integer", "description": "Current daily check-in streak (0-7)." },
+        "lastCheckInDayKey": { "type": "string", "description": "YYYY-MM-DD key of last daily check-in." },
+        "watchSecondsToday": { "type": "integer", "description": "Seconds watched on lastWatchDayKey." },
+        "lastWatchDayKey": { "type": "string", "description": "YYYY-MM-DD key of last watch activity." },
+        "claimedMilestoneIds": { "type": "array", "items": { "type": "string" } },
+        "claimedTaskIds": { "type": "array", "items": { "type": "string" } },
+        "myReferralCode": { "type": "string" },
+        "boundReferralCode": { "type": "string" },
+        "inviteCount": { "type": "integer" },
+        "switchedSubtitlesOnce": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "coinsBalance",
+        "lifetimeCoinsEarned",
+        "cashBalancePhp",
+        "checkInStreak",
+        "lastCheckInDayKey",
+        "watchSecondsToday",
+        "lastWatchDayKey",
+        "claimedMilestoneIds",
+        "claimedTaskIds",
+        "myReferralCode",
+        "boundReferralCode",
+        "inviteCount",
+        "switchedSubtitlesOnce",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SeriesState": {
+      "title": "SeriesState",
+      "description": "User-specific saved state and last playback position for a drama series.",
+      "type": "object",
+      "properties": {
+        "seriesId": { "type": "string" },
+        "saved": { "type": "boolean" },
+        "lastEpisodeNumber": { "type": "integer" },
+        "lastProgress": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seriesId", "saved", "lastEpisodeNumber", "lastProgress", "createdAt", "updatedAt"]
+    },
+    "EpisodeState": {
+      "title": "EpisodeState",
+      "description": "User-specific like, offline queue bookmark, progress, and completion state for an episode.",
+      "type": "object",
+      "properties": {
+        "episodeId": { "type": "string" },
+        "seriesId": { "type": "string" },
+        "liked": { "type": "boolean" },
+        "offlineSaved": { "type": "boolean" },
+        "progress": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["episodeId", "seriesId", "liked", "offlineSaved", "progress", "completed", "createdAt", "updatedAt"]
+    },
+    "RewardTransaction": {
+      "title": "RewardTransaction",
+      "description": "Immutable demo rewards ledger transaction belonging to a user.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["EARNED", "CONVERTED", "WITHDRAWAL"] },
+        "title": { "type": "string" },
+        "coinsDelta": { "type": "integer" },
+        "cashDeltaPhp": { "type": "number" },
+        "statusLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "coinsDelta", "cashDeltaPhp", "statusLabel", "createdAt"]
+    },
+    "EpisodeComment": {
+      "title": "EpisodeComment",
+      "description": "Public-to-signed-in watcher comment on an episode. Contains no email or private PII.",
+      "type": "object",
+      "properties": {
+        "episodeId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "likesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["episodeId", "authorId", "authorName", "text", "likesCount", "createdAt"]
+    },
+    "DramaSubmission": {
+      "title": "DramaSubmission",
+      "description": "Partner creator short-drama submission awaiting admin review.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "tagline": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "genre": { "type": "string", "enum": ["ROMANCE", "REVENGE", "FANTASY", "THRILLER", "MYSTERY", "DRAMA"] },
+        "audioBadge": { "type": "string" },
+        "cast": { "type": "array", "items": { "type": "string" } },
+        "episodeNumber": { "type": "integer" },
+        "episodeTitle": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "videoUrl": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "rightsConfirmed": { "type": "boolean" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string" },
+        "publishedDramaId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "tagline", "synopsis", "genre", "audioBadge", "cast",
+        "episodeNumber", "episodeTitle", "durationSec", "videoUrl", "posterUrl",
+        "rightsConfirmed", "creatorId", "creatorName", "status", "reviewNote",
+        "publishedDramaId", "createdAt", "updatedAt"
+      ]
+    },
+    "PublishedDrama": {
+      "title": "PublishedDrama",
+      "description": "Approved partner or studio original short drama live in Discover and For You.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "tagline": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "genre": { "type": "string", "enum": ["ROMANCE", "REVENGE", "FANTASY", "THRILLER", "MYSTERY", "DRAMA"] },
+        "audioBadge": { "type": "string" },
+        "cast": { "type": "array", "items": { "type": "string" } },
+        "episodeNumber": { "type": "integer" },
+        "episodeTitle": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "videoUrl": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["STUDIO", "PARTNER"] },
+        "submissionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "tagline", "synopsis", "genre", "audioBadge", "cast",
+        "episodeNumber", "episodeTitle", "durationSec", "videoUrl", "posterUrl",
+        "creatorId", "creatorName", "sourceType", "submissionId", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only watcher profile document containing private email and identity fields."
+    },
+    "/users/{userId}/wallet/main": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "Owner-only demo rewards wallet document."
+    },
+    "/users/{userId}/seriesStates/{seriesId}": {
+      "schema": { "$ref": "#/entities/SeriesState" },
+      "description": "Owner-only saved series and resume progress."
+    },
+    "/users/{userId}/episodeStates/{episodeId}": {
+      "schema": { "$ref": "#/entities/EpisodeState" },
+      "description": "Owner-only episode likes, offline bookmarks, and playback progress."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/RewardTransaction" },
+      "description": "Owner-only immutable demo rewards transaction ledger."
+    },
+    "/episodes/{episodeId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/EpisodeComment" },
+      "description": "Signed-in readable episode comments with owner-only create and delete."
+    },
+    "/dramaSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/DramaSubmission" },
+      "description": "Creator-owned submissions; owner reads own, verified admin reviews all."
+    },
+    "/publishedDramas/{dramaId}": {
+      "schema": { "$ref": "#/entities/PublishedDrama" },
+      "description": "Approved partner and studio dramas readable by signed-in watchers; admin-only writes."
+    }
+  }
+}

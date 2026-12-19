@@ -15,11 +15,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -53,15 +56,18 @@ import java.util.Locale
 fun ProfileScreen(
     uiState: MeloUiState,
     onOpenRewards: () -> Unit,
+    onOpenCreatorStudio: () -> Unit,
     onSubtitleChange: (SubtitleLanguage) -> Unit,
     onAudioChange: (AudioTrack) -> Unit,
     onAutoPlayChange: (Boolean) -> Unit,
     onShowCaptionsChange: (Boolean) -> Unit,
     onSpeedChange: (Float) -> Unit,
     onResetData: () -> Unit,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
     val prefs = uiState.preferences
     val speeds = remember { listOf(1.0f, 1.25f, 1.5f, 2.0f) }
 
@@ -109,12 +115,35 @@ fun ProfileScreen(
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Mudano AI Box Viewer", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = "Invite code: ${uiState.wallet.myReferralCode}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AmberGold,
+                                text = uiState.userDisplayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
                             )
+                            if (uiState.userEmail.isNotBlank()) {
+                                Text(
+                                    text = uiState.userEmail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudDone,
+                                    contentDescription = "Cloud account synced",
+                                    tint = EmeraldMint,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "Synced · Invite: ${uiState.wallet.myReferralCode}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AmberGold,
+                                )
+                            }
                         }
                     }
 
@@ -164,6 +193,56 @@ fun ProfileScreen(
                         )
                     }
                     Text("Open →", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                }
+            }
+        }
+
+        // Creator Studio & Admin Review Portal
+        item {
+            val pendingCount = remember(uiState.adminSubmissions) {
+                uiState.adminSubmissions.count { it.status == "pending" }
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenCreatorStudio)
+                    .testTag("profile_creator_studio_card"),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MovieCreation,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (uiState.isAdmin) "Creator Studio · Owner Admin" else "Creator Studio",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = if (uiState.isAdmin) {
+                                if (pendingCount > 0) "$pendingCount partner submission(s) waiting for review"
+                                else "Publish studio originals or review partner uploads"
+                            } else {
+                                "Submit licensed short dramas for approval"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (uiState.isAdmin && pendingCount > 0) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text("Open →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -277,6 +356,27 @@ fun ProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
+                            .clickable { confirmSignOut = true }
+                            .padding(vertical = 6.dp)
+                            .testTag("profile_sign_out_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = "Sign out",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Column {
+                            Text("Sign out", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Switch Google watcher account on this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { confirmReset = true }
                             .padding(vertical = 6.dp)
                             .testTag("profile_reset_button"),
@@ -286,14 +386,14 @@ fun ProfileScreen(
                         Icon(Icons.Outlined.RestartAlt, null, tint = MaterialTheme.colorScheme.error)
                         Column {
                             Text("Reset watch data & demo wallet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                            Text("Clears progress, comments, likes, and coin history", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Clears progress, likes, and coin history in your account", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Mudano AI Box is an original short-drama app with animated storyboard episodes and a simulated local rewards wallet (no real cash payouts).",
+                            text = "Mudano AI Box uses Google Sign-In and Cloud Firestore to sync your watcher account, AdMob test ads for rewards preview, and a Demo Wallet (no real cash payouts).",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -303,11 +403,28 @@ fun ProfileScreen(
         }
     }
 
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = { Text("Your watchlist, episode progress, and rewards wallet stay safely saved in your Google account.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    onSignOut()
+                }) { Text("Sign out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset all data?") },
-            text = { Text("Your saved dramas, episode progress, comments, and demo coin wallet will be reset to starter values.") },
+            text = { Text("Your saved dramas, episode progress, and demo coin wallet will be reset to starter values.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false

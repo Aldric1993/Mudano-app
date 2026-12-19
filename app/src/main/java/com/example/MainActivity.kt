@@ -31,9 +31,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,6 +50,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AppTab
 import com.example.ui.MainViewModel
 import com.example.ui.ads.AdManager
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.signOutFromGoogle
+import com.example.ui.screens.CreatorStudioScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.ForYouReelScreen
 import com.example.ui.screens.MyListScreen
@@ -52,6 +60,11 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RewardsScreen
 import com.example.ui.screens.SeriesDetailScreen
 import com.example.ui.theme.MeloReelsTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val adManager = AdManager()
@@ -59,18 +72,55 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         adManager.initialize(this)
+        val firestore = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            val viewModel: MainViewModel = viewModel()
+            val auth = remember { Firebase.auth }
+            var currentUser by remember { mutableStateOf(auth.currentUser) }
+            val scope = rememberCoroutineScope()
+
+            DisposableEffect(auth) {
+                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    currentUser = firebaseAuth.currentUser
+                }
+                auth.addAuthStateListener(listener)
+                onDispose { auth.removeAuthStateListener(listener) }
+            }
+
             MeloReelsTheme {
-                MeloReelsAppShell(
-                    activity = this,
-                    adManager = adManager,
-                    viewModel = viewModel,
-                )
+                val user = currentUser
+                if (user == null) {
+                    AuthScreen(
+                        onSignedIn = { signedInUser ->
+                            currentUser = signedInUser
+                        },
+                    )
+                } else {
+                    key(user.uid) {
+                        val viewModel: MainViewModel = viewModel(
+                            key = user.uid,
+                            factory = MainViewModel.factory(
+                                context = this@MainActivity,
+                                user = user,
+                                db = firestore,
+                            ),
+                        )
+                        MeloReelsAppShell(
+                            activity = this@MainActivity,
+                            adManager = adManager,
+                            viewModel = viewModel,
+                            onSignOut = {
+                                scope.launch {
+                                    signOutFromGoogle(this@MainActivity)
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -97,6 +147,7 @@ private fun MeloReelsAppShell(
     activity: ComponentActivity,
     adManager: AdManager,
     viewModel: MainViewModel,
+    onSignOut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val adUiState by adManager.state.collectAsStateWithLifecycle()
@@ -123,7 +174,7 @@ private fun MeloReelsAppShell(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (detailSeries == null) {
+            if (detailSeries == null && !uiState.isCreatorStudioOpen) {
                 NavigationBar(
                     containerColor = if (uiState.currentTab == AppTab.FOR_YOU) {
                         Color(0xFF0B0B10)
@@ -156,7 +207,18 @@ private fun MeloReelsAppShell(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (detailSeries != null) {
+            if (uiState.isCreatorStudioOpen) {
+                CreatorStudioScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.closeCreatorStudio() },
+                    onSubmitDrama = { input, cb -> viewModel.submitDrama(input, cb) },
+                    onPublishDirect = { input, cb -> viewModel.publishDirectAsAdmin(input, cb) },
+                    onDeleteSubmission = { viewModel.deleteSubmission(it) },
+                    onApproveSubmission = { sub, note -> viewModel.approveSubmission(sub, note) },
+                    onRejectSubmission = { id, note -> viewModel.rejectSubmission(id, note) },
+                    onUnpublishDrama = { viewModel.unpublishDrama(it) },
+                )
+            } else if (detailSeries != null) {
                 SeriesDetailScreen(
                     series = detailSeries,
                     seriesState = uiState.seriesStates[detailSeries.id],
@@ -236,12 +298,14 @@ private fun MeloReelsAppShell(
                     AppTab.PROFILE -> ProfileScreen(
                         uiState = uiState,
                         onOpenRewards = { viewModel.selectTab(AppTab.REWARDS) },
+                        onOpenCreatorStudio = { viewModel.openCreatorStudio() },
                         onSubtitleChange = { viewModel.setSubtitleLanguage(it) },
                         onAudioChange = { viewModel.setAudioTrack(it) },
                         onAutoPlayChange = { viewModel.setAutoPlayNext(it) },
                         onShowCaptionsChange = { viewModel.setShowCaptions(it) },
                         onSpeedChange = { viewModel.setPlaybackSpeed(it) },
                         onResetData = { viewModel.resetWatchData() },
+                        onSignOut = onSignOut,
                     )
                 }
             }
