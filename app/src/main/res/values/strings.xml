@@ -22,4 +22,5 @@
     <string name="cd_share">Share episode</string>
     <string name="cd_download">Save for offline</string>
     <string name="cd_play_pause">Play or pause</string>
+    <string name="default_web_client_id">replace-with-your-google-oauth-web-client-id</string>
 </resources>
